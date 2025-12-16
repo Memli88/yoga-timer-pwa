@@ -20,8 +20,8 @@ body {
   color: #e5e7eb;
   height: 100vh;
   display: flex;
-  align-items: center;
   justify-content: center;
+  align-items: center;
 }
 
 .container {
@@ -30,11 +30,10 @@ body {
   text-align: center;
 }
 
-h1 { font-size: 1.2rem; margin-bottom: 0.2rem; }
-
+h1 { font-size: 1.2rem; margin-bottom: 0.3rem; }
 .section { color: #93c5fd; font-size: 0.95rem; margin-top: 0.4rem; }
 .movement { font-size: 1.15rem; font-weight: 500; margin-top: 0.4rem; }
-.timer { font-size: 3.5rem; margin: 0.6rem 0; }
+.timer { font-size: 3.6rem; margin: 0.6rem 0; }
 
 .instruction {
   font-size: 0.9rem;
@@ -59,10 +58,27 @@ h1 { font-size: 1.2rem; margin-bottom: 0.2rem; }
 }
 
 .secondary { background: #475569; }
+
+#progressContainer {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 6px;
+  background: rgba(255,255,255,0.15);
+}
+
+#progressBar {
+  height: 100%;
+  width: 0%;
+  background: #38bdf8;
+  transition: width 0.3s linear;
+}
 </style>
 </head>
 
 <body>
+
 <div class="container">
   <h1>🌞 Morning Full-Body Yoga</h1>
 
@@ -84,18 +100,29 @@ h1 { font-size: 1.2rem; margin-bottom: 0.2rem; }
   </div>
 </div>
 
+<div id="progressContainer">
+  <div id="progressBar"></div>
+</div>
+
+<!-- Wake Lock (iOS workaround) -->
+<video id="wakelock" loop muted playsinline style="display:none">
+  <source src="data:video/mp4;base64,AAAAHGZ0eXBpc29tAAACAGlzb20AAABtb292AAAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAA+gAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAABkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" type="video/mp4">
+</video>
+
 <script>
+/* SERVICE WORKER */
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js');
 }
 
+/* PRACTICE DATA */
 const practice = [
   {
     section: "Tuning-In & Breath",
     steps: [
-      { name: "Easy Seat", time: 60, cue: "Sit tall, shoulders relaxed, chin slightly tucked." },
-      { name: "Kundalini Tuning-In", time: 60, cue: "Ong Namo Guru Dev Namo ×3." },
-      { name: "Breath of Fire", time: 60, cue: "Gentle rhythmic exhales through nose." }
+      { name: "Easy Seat", time: 60, cue: "Sit tall, shoulders relaxed." },
+      { name: "Kundalini Tuning-In", time: 60, cue: "Ong Namo Guru Dev Namo." },
+      { name: "Breath of Fire", time: 60, cue: "Gentle rhythmic exhales." }
     ]
   },
   {
@@ -103,47 +130,93 @@ const practice = [
     steps: [
       { name: "Spinal Flex", time: 75, cue: "Inhale forward, exhale round spine." },
       { name: "Sufi Circles", time: 75, cue: "Circle torso both directions." },
-      { name: "Side Stretch", time: 75, cue: "Lift arm, side bend without collapse." },
-      { name: "Seated Twist", time: 75, cue: "Rotate from navel upward." }
+      { name: "Side Stretch", time: 75, cue: "Lift arm, side bend." },
+      { name: "Seated Twist", time: 75, cue: "Rotate from the navel." }
     ]
   },
   {
     section: "Warm-Up Flow",
     steps: [
-      { name: "Cat–Cow", time: 100, cue: "Inhale lift chest, exhale round spine." },
+      { name: "Cat–Cow", time: 100, cue: "Inhale lift chest, exhale round." },
       { name: "Thread the Needle", time: 100, cue: "Slide arm under chest." },
-      { name: "Down Dog", time: 100, cue: "Hips high, spine long." }
+      { name: "Downward Dog", time: 100, cue: "Hips high, spine long." }
     ]
   },
   {
     section: "Standing Flow",
     steps: [
       { name: "Warrior I", time: 75, cue: "Hips square, arms reach." },
-      { name: "Warrior II", time: 75, cue: "Front knee bends, gaze forward." },
-      { name: "Tree Pose", time: 75, cue: "Foot presses leg, steady gaze." },
+      { name: "Warrior II", time: 75, cue: "Front knee bends, gaze steady." },
+      { name: "Tree Pose", time: 75, cue: "Foot presses leg, balance." },
       { name: "Triangle", time: 75, cue: "Lengthen spine, side bend." }
     ]
   },
   {
     section: "Core & Rest",
     steps: [
-      { name: "Stretch Pose", time: 60, cue: "Lift head and legs, strong core." },
+      { name: "Stretch Pose", time: 60, cue: "Lift head and legs." },
       { name: "Bridge Pose", time: 60, cue: "Lift hips, open chest." },
       { name: "Savasana", time: 120, cue: "Relax completely." }
     ]
   }
 ];
 
+/* STATE */
 let s = 0, m = 0;
 let time = practice[0].steps[0].time;
 let interval = null;
 
+/* UI ELEMENTS */
 const sectionEl = document.getElementById("section");
 const movementEl = document.getElementById("movement");
 const timerEl = document.getElementById("timer");
 const instructionEl = document.getElementById("instruction");
 const nextEl = document.getElementById("next");
+const progressBar = document.getElementById("progressBar");
 
+/* AUDIO */
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+function beep(count = 3) {
+  for (let i = 0; i < count; i++) {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.frequency.value = 880;
+    gain.gain.value = 0.12;
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    const t0 = audioCtx.currentTime + i * 0.25;
+    osc.start(t0);
+    osc.stop(t0 + 0.15);
+  }
+}
+
+/* SPEECH */
+function speak(text) {
+  if (!("speechSynthesis" in window)) return;
+  window.speechSynthesis.cancel();
+  const utter = new SpeechSynthesisUtterance(text);
+  utter.rate = 0.95;
+  utter.pitch = 1;
+  window.speechSynthesis.speak(utter);
+}
+
+/* TIME CALC */
+const totalTime = practice.reduce(
+  (sum, sec) => sum + sec.steps.reduce((a,b)=>a+b.time,0), 0
+);
+
+function elapsed() {
+  let e = 0;
+  for (let i=0;i<s;i++)
+    e += practice[i].steps.reduce((a,b)=>a+b.time,0);
+  for (let j=0;j<m;j++)
+    e += practice[s].steps[j].time;
+  e += practice[s].steps[m].time - time;
+  return e;
+}
+
+/* RENDER */
 function render() {
   const step = practice[s].steps[m];
   sectionEl.textContent = practice[s].section;
@@ -155,13 +228,24 @@ function render() {
 
   timerEl.textContent =
     `${Math.floor(time/60).toString().padStart(2,"0")}:${(time%60).toString().padStart(2,"0")}`;
+
+  progressBar.style.width = `${(elapsed()/totalTime)*100}%`;
 }
 
+/* CONTROLS */
 function start() {
   if (interval) return;
+  audioCtx.resume();
+  beep();
+  speak(`Starting ${practice[s].steps[m].name}`);
+  document.getElementById("wakelock").play().catch(()=>{});
+
   interval = setInterval(() => {
     time--;
-    if (time < 0) next(true);
+    if (time < 0) {
+      beep();
+      next(true);
+    }
     render();
   }, 1000);
 }
@@ -169,6 +253,7 @@ function start() {
 function pause() {
   clearInterval(interval);
   interval = null;
+  document.getElementById("wakelock").pause();
 }
 
 function reset() {
@@ -188,10 +273,12 @@ function next(auto=false) {
       instructionEl.textContent = "Sat Nam";
       timerEl.textContent = "";
       nextEl.textContent = "";
+      speak("Practice complete. Sat Nam.");
       return;
     }
   }
   time = practice[s].steps[m].time;
+  speak(`Next: ${practice[s].steps[m].name}`);
 }
 
 function prev() {
@@ -202,15 +289,17 @@ function prev() {
     else m = practice[s].steps.length - 1;
   }
   time = practice[s].steps[m].time;
+  speak(`Back to ${practice[s].steps[m].name}`);
 }
 
 function getNext() {
-  if (m + 1 < practice[s].steps.length) return practice[s].steps[m + 1];
-  if (s + 1 < practice.length) return practice[s + 1].steps[0];
+  if (m+1 < practice[s].steps.length) return practice[s].steps[m+1];
+  if (s+1 < practice.length) return practice[s+1].steps[0];
   return null;
 }
 
 render();
 </script>
+
 </body>
 </html>
